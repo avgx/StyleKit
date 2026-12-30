@@ -37,3 +37,27 @@ import Testing
     #expect(azure.accent == MatrixShade.azure.palette.accent)
     #expect(azure.matrixShade.displayName == "Azure")
 }
+
+
+@Test func customAccentResolvesByColorSchemeAndOverridesMatrixAccent() {
+    let accent = CustomAccent(light: .orange, dark: .yellow)
+    let system = Theme(theme: .system, customAccent: accent)
+    #expect(system.resolvedAccent(for: .light) == .orange)
+    #expect(system.resolvedAccent(for: .dark) == .yellow)
+    #expect(system.resolvedButtonGradient(for: .dark).isEmpty)
+
+    let matrix = Theme(theme: .matrix, matrixShade: .azure, customAccent: accent)
+    #expect(matrix.accent == MatrixShade.azure.palette.accent)
+    #expect(matrix.resolvedAccent(for: .dark) == .yellow)
+    #expect(matrix.resolvedAccent(for: .light) == .orange)
+    #expect(matrix.resolvedButtonGradient(for: .dark).first == .yellow)
+    #expect(matrix.resolvedButtonGradient(for: .dark).count == 2)
+    #expect(matrix.resolvedGlow(for: .dark) == .yellow)
+}
+
+@Test func withoutCustomAccentThemeKeepsPaletteAccent() {
+    let theme = Theme(theme: .matrix, matrixShade: .violet)
+    #expect(theme.customAccent == nil)
+    #expect(theme.resolvedAccent(for: .dark) == MatrixShade.violet.palette.accent)
+    #expect(theme.resolvedButtonGradient(for: .dark) == MatrixShade.violet.palette.buttonGradient)
+}
