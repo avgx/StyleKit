@@ -2,62 +2,89 @@ import SwiftUI
 import Testing
 @testable import StyleKit
 
-@Test func storedThemeChoices() {
-    #expect(AppTheme.allCases.map(\.rawValue) == ["System", "Light", "Dark", "Matrix"])
-    #expect(AppTheme(rawValue: "Matrix")?.colorScheme == .dark)
-    #expect(AppTheme.system.colorScheme == nil)
-    #expect(AppTheme.light.colorScheme == .light)
-    #expect(AppTheme.dark.colorScheme == .dark)
-    #expect(AppTheme.matrix.palette == .matrix)
-    #expect(AppTheme.light.palette == nil)
-}
-
-@Test func onlyMatrixOverridesSystemColors() {
-    let plain = Theme(theme: .system)
-    #expect(plain.accent == nil)
-    #expect(plain.buttonFill == nil)
-    #expect(plain.panel == nil)
-    #expect(plain.isMatrix == false)
-
-    for shade in MatrixShade.allCases {
-        let theme = Theme(theme: .matrix, matrixShade: shade)
-        #expect(theme.isMatrix)
-        #expect(theme.accent != nil)
-        #expect(theme.buttonFill != nil)
-        #expect(theme.panel != nil)
-        #expect(theme.buttonGradient.count == 2)
-        #expect(theme.canvasGradient.count == 3)
-        #expect(theme.matrixShade == shade)
+@MainActor
+struct StyleKitTests {
+    private func withDefaults(_ check: (UserDefaults) -> Void) {
+        let suite = "StyleKitTests.\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        check(store)
     }
-}
 
-@Test func matrixShadeListIsStable() {
-    #expect(MatrixShade.allCases.map(\.rawValue) == ["Emerald", "Azure", "Violet", "Amber"])
-    let azure = Theme(theme: .matrix, matrixShade: .azure)
-    #expect(azure.accent == MatrixShade.azure.palette.accent)
-    #expect(azure.matrixShade.displayName == "Azure")
-}
+    @Test func defaultsUseSystemAppearanceAndBrutalNordic() {
+        withDefaults { store in
+            let settings = ThemePreferences("test", store: store)
+            #expect(settings.selectedTheme == .system)
+            #expect(settings.selectedTheme.colorScheme == nil)
+            #expect(settings.uiStyle == .brutalNordic)
+            #expect(settings.uiStyle.rowBackground == nil)
+            #expect(settings.customAccent == nil)
+            #expect(EnvironmentValues().uiStyle == .brutalNordic)
+        }
+    }
 
+    @Test func styleIsIndependentOfAppearance() {
+        withDefaults { store in
+            store.set("Dark", forKey: "first.theme")
+            let settings = ThemePreferences("first", store: store)
+            #expect(settings.selectedTheme.colorScheme == .dark)
+            settings.uiStyle = .classic
+            #expect(settings.uiStyle.rowBackground != nil)
+            settings.selectedTheme = .light
+            let nextWindow = ThemePreferences("first", store: store)
+            #expect(nextWindow.uiStyle == .classic)
+            #expect(nextWindow.selectedTheme.colorScheme == .light)
+            #expect(ThemePreferences("second", store: store).uiStyle == .brutalNordic)
+        }
+    }
 
-@Test func customAccentResolvesByColorSchemeAndOverridesMatrixAccent() {
-    let accent = CustomAccent(light: .orange, dark: .yellow)
-    let system = Theme(theme: .system, customAccent: accent)
-    #expect(system.resolvedAccent(for: .light) == .orange)
-    #expect(system.resolvedAccent(for: .dark) == .yellow)
-    #expect(system.resolvedButtonGradient(for: .dark).isEmpty)
+    @Test func customAccentSurvivesSwitchingStylesAndRelaunch() {
+        withDefaults { store in
+            let settings = ThemePreferences("test", store: store)
+            settings.uiStyle = .custom
+            settings.accentLight = 0xB85400
+            settings.accentDark = 0xFFA24A
+            #expect(settings.customAccent == nil)
+            settings.customAccentColor = true
+            for style in [UIStyle.brutalNordic, .classic, .zoomer] {
+                settings.uiStyle = style
+                #expect(settings.customAccent == nil)
+            }
+            settings.uiStyle = .custom
+            let restored = ThemePreferences("test", store: store)
+            #expect(restored.customAccent?.color(for: .light) == Color(rgb: 0xB85400))
+            #expect(restored.customAccent?.color(for: .dark) == Color(rgb: 0xFFA24A))
+            restored.customAccentColor = false
+            #expect(restored.customAccent == nil)
+            #expect(restored.accentDark == 0xFFA24A)
+        }
+    }
 
-    let matrix = Theme(theme: .matrix, matrixShade: .azure, customAccent: accent)
-    #expect(matrix.accent == MatrixShade.azure.palette.accent)
-    #expect(matrix.resolvedAccent(for: .dark) == .yellow)
-    #expect(matrix.resolvedAccent(for: .light) == .orange)
-    #expect(matrix.resolvedButtonGradient(for: .dark).first == .yellow)
-    #expect(matrix.resolvedButtonGradient(for: .dark).count == 2)
-    #expect(matrix.resolvedGlow(for: .dark) == .yellow)
-}
+    @Test func accentFollowsEffectiveScheme() throws {
+        let accent = CustomAccent(light: .orange, dark: .purple)
 
-@Test func withoutCustomAccentThemeKeepsPaletteAccent() {
-    let theme = Theme(theme: .matrix, matrixShade: .violet)
-    #expect(theme.customAccent == nil)
-    #expect(theme.resolvedAccent(for: .dark) == MatrixShade.violet.palette.accent)
-    #expect(theme.resolvedButtonGradient(for: .dark) == MatrixShade.violet.palette.buttonGradient)
+        func pixels(of view: some View) throws -> Data {
+            let renderer = ImageRenderer(content: view.frame(width: 1, height: 1))
+            return try #require(renderer.cgImage?.dataProvider?.data) as Data
+        }
+
+        for system in [ColorScheme.light, .dark] {
+            for theme in AppTheme.allCases {
+                let sample = Color.accentColor
+                    .appTheme(theme, customAccent: accent)
+                    .environment(\.colorScheme, system)
+                let expected = theme.colorScheme ?? system
+                let swatch = accent.color(for: expected).environment(\.colorScheme, system)
+                #expect(try pixels(of: sample) == pixels(of: swatch))
+            }
+        }
+    }
+
+    @available(iOS 17, macOS 14, tvOS 17, *)
+    @Test func colorPickerRoundTrip() {
+        for rgb in [0, 0xFFFFFF, 0x0068B8, 0x23AEFF, 0xB85400, 0xFFA24A] {
+            #expect(Color(rgb: rgb).rgb(for: .light) == rgb)
+            #expect(Color(rgb: rgb).rgb(for: .dark) == rgb)
+        }
+    }
 }
