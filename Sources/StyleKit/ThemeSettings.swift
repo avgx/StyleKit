@@ -3,48 +3,68 @@ import SwiftUI
 #if !os(tvOS)
 @available(iOS 17, macOS 14, *)
 public struct ThemeSettings: View {
-    private var preferences: ThemePreferences
+    /// English by default. Supply display strings from the host app to override them.
+    public struct Labels: Sendable {
+        public var appearance = "Appearance"
+        public var colorScheme = "Color Scheme"
+        public var system = "System"
+        public var light = "Light"
+        public var dark = "Dark"
+        public var theme = "Theme"
+        public var brutalNordic = "Brutal Nordic"
+        public var classic = "Classic"
+        public var zoomer = "Zoomer"
+        public var custom = "Custom"
+        public var accentColor = "Accent Color"
+        public var customAccent = "Custom Accent"
 
-    public init(_ preferences: ThemePreferences) {
+        public init() {}
+    }
+
+    private var preferences: ThemePreferences
+    private let labels: Labels
+
+    public init(_ preferences: ThemePreferences, labels: Labels = .init()) {
         self.preferences = preferences
+        self.labels = labels
     }
 
     public var body: some View {
         Section {
             Picker(selection: preferences.$selectedTheme) {
-                Text("System", bundle: .module).tag(AppTheme.system)
-                Text("Light", bundle: .module).tag(AppTheme.light)
-                Text("Dark", bundle: .module).tag(AppTheme.dark)
+                Text(verbatim: labels.system).tag(AppTheme.system)
+                Text(verbatim: labels.light).tag(AppTheme.light)
+                Text(verbatim: labels.dark).tag(AppTheme.dark)
             } label: {
-                Text("Color Scheme", bundle: .module)
+                Text(verbatim: labels.colorScheme)
             }
             Picker(selection: preferences.$uiStyle) {
-                Text("Brutal Nordic", bundle: .module).tag(UIStyle.brutalNordic)
-                Text("Classic", bundle: .module).tag(UIStyle.classic)
-                Text("Zoomer", bundle: .module).tag(UIStyle.zoomer)
-                Text("Custom", bundle: .module).tag(UIStyle.custom)
+                Text(verbatim: labels.brutalNordic).tag(UIStyle.brutalNordic)
+                Text(verbatim: labels.classic).tag(UIStyle.classic)
+                Text(verbatim: labels.zoomer).tag(UIStyle.zoomer)
+                Text(verbatim: labels.custom).tag(UIStyle.custom)
             } label: {
-                Text("Theme", bundle: .module)
+                Text(verbatim: labels.theme)
             }
         } header: {
-            Text("Appearance", bundle: .module)
+            Text(verbatim: labels.appearance)
         }
 
         if preferences.uiStyle == .custom {
             Section {
                 Toggle(isOn: preferences.$customAccentColor) {
-                    Text("Custom Accent", bundle: .module)
+                    Text(verbatim: labels.customAccent)
                 }
                 if preferences.customAccentColor {
                     ColorPicker(selection: accent(preferences.$accentLight, for: .light), supportsOpacity: false) {
-                        Text("Light", bundle: .module)
+                        Text(verbatim: labels.light)
                     }
                     ColorPicker(selection: accent(preferences.$accentDark, for: .dark), supportsOpacity: false) {
-                        Text("Dark", bundle: .module)
+                        Text(verbatim: labels.dark)
                     }
                 }
             } header: {
-                Text("Accent Color", bundle: .module)
+                Text(verbatim: labels.accentColor)
             }
         }
     }
